@@ -1,0 +1,25 @@
+from PIL import Image,ImageDraw
+S=4
+im=Image.new('RGB',(330*S,235*S),'#102959')
+d=ImageDraw.Draw(im)
+def box(b,c,r): d.rounded_rectangle(tuple(int(v*S) for v in b),r*S,c)
+def poly(p,c): d.polygon([(x*S,y*S) for x,y in p],c)
+def dot(x,y,r,c):box((x-r,y-r,x+r,y+r),c,r)
+dot(156,116,110,'#173871')
+dot(156,116,87,'#1d498b')
+box((74,88,252,203),'#0b204a',13)
+poly([(74,88),(152,32),(171,32),(252,88)],'#1454b8')
+box((74,81,252,193),'#1454b8',11)
+box((99,45,227,169),'#fff',9)
+dot(119,66,8,'#77b6ff')
+box((136,62,194,68),'#92bafa',3)
+for i,v in enumerate([205,190,170]):box((112,86+i*13,v,91+i*13),'#d6e5fc',3)
+poly([(74,87),(163,147),(252,87),(252,184),(246,193),(80,193),(74,184)],'#4891ff')
+poly([(74,184),(151,128),(163,124),(176,128),(252,184),(249,190),(243,193),(82,193),(76,190)],'#1967e8')
+dot(238,65,28,'#102959')
+dot(238,65,23,'#0c9d77')
+d.line([(228*S,65*S),(235*S,72*S),(249*S,58*S)],'#ffffff',4*S,joint='curve')
+for x,y,r,c in [(57,56,10,'#3478e7'),(276,138,8,'#f9b534'),(81,22,4,'#19af91'),(35,152,5,'#74adff')]:
+ poly([(x,y-r),(x+r*.32,y-r*.32),(x+r,y),(x+r*.32,y+r*.32),(x,y+r),(x-r*.32,y+r*.32),(x-r,y),(x-r*.32,y-r*.32)],c)
+im.resize((660,470),Image.Resampling.LANCZOS).save('packaging/icons/welcome.bmp')
+

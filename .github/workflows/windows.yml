@@ -1,0 +1,26 @@
+name: Windows release build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure Inno Setup 6 is available
+        shell: pwsh
+        run: |
+          if (!(Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) {
+            choco install innosetup --version=6.4.3 -y --no-progress
+          }
+      - name: Test and package
+        run: ./build.ps1 -PackageOnly
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RustMail-Windows-x64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7

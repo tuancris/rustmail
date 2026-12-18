@@ -1,0 +1,12 @@
+/target
+*.log
+/dist
+/.backup
+
+*.exe
+*.dmg
+*.pdb
+*.msi
+*.app/
+.cargo-ok
+.cargo_vcs_info.json

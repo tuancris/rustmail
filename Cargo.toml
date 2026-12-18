@@ -2,6 +2,7 @@
 name="rustmail"
 version="1.0.12"
 edition="2021"
+license="MIT"
 [dependencies]
 png="0.18"
 gif="0.14"

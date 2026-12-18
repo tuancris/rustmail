@@ -1,8 +1,9 @@
-﻿<p align="center"><img src="packaging/icons/rustmail.png" width="92" alt=""></p>
+<p align="center"><img src="packaging/icons/rustmail.png" width="92" alt=""></p>
 <h1 align="center">RustMail</h1>
 <p align="center"><strong>A native Windows inbox you can leave running all day.</strong></p>
 <p align="center">
   <a href="https://github.com/tuancris/rustmail/actions/workflows/windows.yml"><img alt="Windows build" src="https://github.com/tuancris/rustmail/actions/workflows/windows.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-238636"></a>
   <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D4">
   <img alt="Rust and Win32" src="https://img.shields.io/badge/Rust-Win32-262626">
 </p>
@@ -136,3 +137,9 @@ This runs tests and packages the executable and installer in `dist\`. Omitting `
 ## Credits
 
 The native reader builds on litehtml and its Rust bindings. See [third-party notices](THIRD-PARTY.txt) for attribution and local changes.
+
+## License
+
+RustMail is licensed under the [MIT License](LICENSE). Copyright © 2026 [tuancris](https://github.com/tuancris).
+
+Third-party components retain their [respective licenses](THIRD-PARTY.txt).

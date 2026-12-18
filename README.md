@@ -90,8 +90,8 @@ Enable **Keep running in the background** to keep receiving alerts after closing
 
 ## Get started
 
-1. Open [Windows builds](https://github.com/tuancris/rustmail/actions/workflows/windows.yml) and choose a successful run on `main`.
-2. Sign in to GitHub, download **RustMail-Windows-x64** under **Artifacts**, extract it and run `RustMail-Setup.exe`. Artifacts expire after seven days. Builds are unsigned.
+1. Download [RustMail-Setup.exe](https://github.com/tuancris/rustmail/releases/latest/download/RustMail-Setup.exe) for Windows x64.
+2. Run the installer. Builds are unsigned. You can verify the download against SHA256SUMS.txt on the [release page](https://github.com/tuancris/rustmail/releases/latest).
 3. Launch RustMail from Start and add an account. Setup registers the Start menu shortcut and notification identity.
 
 | Account | What you need |

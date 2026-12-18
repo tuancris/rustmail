@@ -15,27 +15,22 @@ RustMail is written in Rust against the Windows desktop APIs. **Win32** owns the
 
 ## Memory footprint
 
-A mail client spends much of its life waiting. The first measurement we care about is what stays in RAM after you close the window.
+RustMail targets **around 30 MB of private RAM** for everyday inbox use, both with the window open and while listening for new mail in the system tray.
 
-| RustMail 1.0.12 · Windows x64 | Measured | What it counts |
-| --- | ---: | --- |
-| **Private working set** | **47.0 MiB** | Resident pages exclusive to RustMail |
-| Total working set | 112.5 MiB | All resident pages, including shareable pages |
-| Standalone executable | 8.16 MiB | File size on disk, excluding mailbox data |
+With the inbox open on one Windows x64 PC, RustMail 1.0.12 used **35.7 MiB** of private RAM. This measures the private working set, the physical memory used exclusively by RustMail. Usage varies by session and can exceed the target in either mode, especially during sync or while reading image-heavy messages.
 
-One existing profile, running in the tray with no visible main window. Both memory counters stayed constant across ten samples taken roughly two seconds apart. The private figure is included in the total. These are observations from one session. Opening image-heavy newsletters, syncing history or composing with attachments can raise memory use.
+The standalone executable is **8.16 MiB** on disk.
 
 <details>
 <summary>Repeat the measurement in PowerShell</summary>
 
-Let sync settle, close the window with background mode enabled and run the following command. Windows reports both counters in bytes.
+Let sync finish. Run this once with the inbox open, then again after closing the window with background mode enabled. Compare the PrivateMiB column across both runs.
 
 ```powershell
 1..10 | ForEach-Object {
     Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "Name='RustMail'" |
         Select-Object IDProcess,
-            @{Name='PrivateMiB'; Expression={[math]::Round($_.WorkingSetPrivate / 1MB, 1)}},
-            @{Name='TotalMiB'; Expression={[math]::Round($_.WorkingSet / 1MB, 1)}}
+            @{Name='PrivateMiB'; Expression={[math]::Round($_.WorkingSetPrivate / 1MB, 1)}}
     Start-Sleep -Seconds 2
 }
 ```

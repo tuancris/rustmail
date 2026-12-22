@@ -979,7 +979,7 @@ impl App {
             Cmd::Restore => self.restore(),
             // compose, settings and setup
             c => {
-                close_menu = !matches!(c, Cmd::SendLaterMenu | Cmd::FromMenu | Cmd::HistoryMenu | Cmd::KeyMenu(_));
+                close_menu = !matches!(c, Cmd::FormatMenu | Cmd::AppearanceMenu(_) | Cmd::EmojiMenu | Cmd::MoreTools(_) | Cmd::SendLaterMenu | Cmd::FromMenu | Cmd::HistoryMenu | Cmd::KeyMenu(_));
                 if !self.compose_cmd(c.clone())? {
                     self.settings_cmd(c)?;
                 }
@@ -1148,8 +1148,24 @@ impl App {
         }
         if i == 3 || i == 4 {
             for m in &selected {
-                self.update_flag(&m.owner, folder, &m.id, i == 3);
+                self.pending_flags.entry((m.owner.clone(), folder)).or_default()
+                    .insert(m.id.clone(), m.unread);
             }
+            for (k, flags) in &self.pending_flags {
+                if let Some(rows) = self.data.get_mut(k) {
+                    for row in rows {
+                        if flags.contains_key(&row.id) {
+                            row.unread = i == 4;
+                        }
+                    }
+                }
+                if let Some(m) = &mut self.picked {
+                    if m.owner == k.0 && flags.contains_key(&m.id) {
+                        m.unread = i == 4;
+                    }
+                }
+            }
+            self.dirty = true;
         } else {
             for m in &selected {
                 self.hidden.insert((m.owner.clone(), m.id.clone()));
@@ -1162,10 +1178,20 @@ impl App {
         self.marked.clear();
         self.render();
         self.animate();
+        if self.smoke {
+            return Ok(());
+        }
         thread::spawn(move || {
             let mut ok = vec![];
             let mut failures = 0;
+            let mut imap = HashMap::<String, Vec<Mail>>::new();
             for m in selected {
+                if matches!(i, 3 | 4) && accounts.iter().any(|a|
+                    a.addr == m.owner && a.host.is_empty() && a.jmap.is_empty())
+                {
+                    imap.entry(m.owner.clone()).or_default().push(m);
+                    continue;
+                }
                 let op = match i {
                     3 | 4 => Job::Seen(m.id.clone(), i == 3),
                     8 => Job::Trash(m.id.clone()),
@@ -1182,6 +1208,16 @@ impl App {
                     failures += 1;
                 }
             }
+            for (owner, group) in imap {
+                let ids = group.iter().map(|m| m.id.clone()).collect();
+                if accounts.iter().find(|a| a.addr == owner).is_some_and(|a|
+                    matches!(a.exec(folder, Job::ImapSeen(ids, i == 3)), Ok(ResultData::Done)))
+                {
+                    ok.extend(group);
+                } else {
+                    failures += group.len();
+                }
+            }
             let _ = tx.send(Event::Batch(folder, dest, i, ok, failures));
             unsafe {
                 PostMessageW(hwnd as HWND, READY_MAIL, 0, 0);
@@ -1191,28 +1227,46 @@ impl App {
     }
     pub fn finished_batch(&mut self, folder: usize, dest: usize, i: usize, ok: Vec<Mail>, failures: usize) {
         self.batch_running = false;
-        for m in &ok {
+        let completed: HashSet<_> = ok.iter().map(|m| (&m.owner, &m.id)).collect();
+        for (k, flags) in self.pending_flags.drain() {
+            if self.busy.contains(&k) {
+                self.stale_flags.entry(k.clone()).or_default().extend(flags.keys().cloned());
+            }
+            let rollback = |m: &mut Mail| {
+                if let Some(&original) = flags.get(&m.id) {
+                    if !completed.contains(&(&m.owner, &m.id)) && m.unread == (i == 4) {
+                        m.unread = original;
+                    }
+                }
+            };
+            if let Some(rows) = self.data.get_mut(&k) {
+                rows.iter_mut().for_each(rollback);
+            }
+            if let Some(m) = &mut self.picked {
+                if self.folder == k.1 && m.owner == k.0 {
+                    rollback(m);
+                }
+            }
+            if failures > 0 {
+                self.updated.remove(&k);
+            }
+        }
+        for m in ok.iter().filter(|_| !matches!(i, 3 | 4)) {
             if i == 9 && self.folder == folder && self.picked.as_ref().is_some_and(|p| p.owner == m.owner && p.id == m.id) {
                 self.close_reader();
             }
             let k = key_for(m, folder);
             let source = (m.owner.clone(), folder);
             if let Some(rows) = self.data.get_mut(&source) {
-                if i == 3 || i == 4 {
-                    if let Some(row) = rows.iter_mut().find(|r| r.id == m.id) {
-                        row.unread = i == 4
-                    }
-                } else {
-                    rows.retain(|r| r.id != m.id);
-                    self.updated.remove(&(m.owner.clone(), dest));
-                    self.lib.bodies.retain(|(id, _)| id != &k);
-                    self.lib.stars.remove(&k);
-                    self.lib.snooze.remove(&k);
-                    self.lib.reminders.remove(&k);
-                    self.recent.entries.retain(|((a, f, id), _, _)| {
-                        !(*a == m.owner && *f == folder && *id == m.id)
-                    });
-                }
+                rows.retain(|r| r.id != m.id);
+                self.updated.remove(&(m.owner.clone(), dest));
+                self.lib.bodies.retain(|(id, _)| id != &k);
+                self.lib.stars.remove(&k);
+                self.lib.snooze.remove(&k);
+                self.lib.reminders.remove(&k);
+                self.recent.entries.retain(|((a, f, id), _, _)| {
+                    !(*a == m.owner && *f == folder && *id == m.id)
+                });
             }
             self.hidden.remove(&(m.owner.clone(), m.id.clone()));
             self.updated.remove(&source);

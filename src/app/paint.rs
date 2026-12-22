@@ -1131,7 +1131,7 @@ impl App {
         for (i, f) in c.files.iter().take(4).enumerate() {
             let fr = Rect::new(files.x, files.y + 4. + i as f32 * 34., files.w.min(420.), 30.);
             p.c.round(fr, 6., t.surface2);
-            p.c.icon(p.f, icon::ATTACH, fr.x + 16., fr.cy(), 12., t.text2);
+            p.c.icon(p.f, if f.photo_type().is_some() {icon::IMAGE} else {icon::ATTACH}, fr.x + 16., fr.cy(), 12., t.text2);
             let size = format!("({} KB)", f.size.div_ceil(1024));
             p.text(&format!("{}  {size}", f.name), Rect::new(fr.x + 32., fr.y, fr.w - 72., fr.h), F13, t.accent);
             p.icon_btn_ex(fr.r() - 16., fr.cy(), icon::CLOSE, Cmd::RemoveFile(i), p.tr("Remove attachment"), 26., t.text2);
@@ -1157,17 +1157,27 @@ impl App {
         p.c.icon(p.f, icon::DOWN, sr.x + 82., sr.cy(), 10., t.accent_text);
         p.hit(Rect::new(sr.x + 66., sr.y, 30., sr.h), dh);
         p.tips.push((Rect::new(sr.x + 66., sr.y, 30., sr.h), p.tr("Schedule send").into()));
-        let mut x = sr.r() + 28.;
-        for (ic, cmd, tip) in [
-            (icon::BOLD, Cmd::Bold, p.tr("Bold (Ctrl+B)")),
-            (icon::ITALIC, Cmd::Italic, p.tr("Italic (Ctrl+I)")),
-            (icon::UNDERLINE, Cmd::Underline, p.tr("Underline (Ctrl+U)")),
-            (icon::ATTACH, Cmd::Attach, p.tr("Attach files")),
-        ] {
-            p.icon_btn_ex(x, sr.cy(), ic, cmd, tip, 36., t.text2);
-            x += 38.;
+        let start = sr.r() + 26.;
+        let save = tools.w >= 480.;
+        let limit = tools.r() - if save { 102. } else { 64. };
+        let n = (((limit-start)/36.).floor() as usize).min(compose::TOOLS.len());
+        for (i,(ic,cmd,label)) in compose::TOOLS.into_iter().take(n).enumerate() {
+            let x = start + i as f32 * 36.;
+            if ic == 'A' {
+                let r = Rect::new(x-18.,sr.cy()-18.,36.,36.);
+                let hit=Hit::Cmd(cmd);
+                if p.is_hover(&hit) {p.c.circle(x,sr.cy(),18.,t.text.alpha(0.08));}
+                p.text_c("Aa",r,F14M,t.text2);
+                p.hit(r,hit);
+                p.tips.push((r,p.tr(label).into()));
+            } else {
+                p.icon_btn_ex(x,sr.cy(),ic,cmd,p.tr(label),36.,t.text2);
+            }
         }
-        p.icon_btn_ex(tools.r() - 64., sr.cy(), icon::SAVE, Cmd::SaveDraft, p.tr("Save draft (Ctrl+S)"), 36., t.text2);
+        p.icon_btn_ex(start+n as f32*36.,sr.cy(),icon::MORE,Cmd::MoreTools(n),p.tr("More options"),36.,t.text2);
+        if save {
+            p.icon_btn_ex(tools.r() - 64., sr.cy(), icon::SAVE, Cmd::SaveDraft, p.tr("Save draft (Ctrl+S)"), 36., t.text2);
+        }
         p.icon_btn_ex(tools.r() - 26., sr.cy(), icon::DELETE, Cmd::Discard, p.tr("Discard draft"), 36., t.text2);
     }
 
@@ -1417,6 +1427,7 @@ impl App {
         let icons = m.items.iter().any(|i| i.icon.is_some());
         let _ = icons;
         let h: f32 = m.items.iter().map(|i| item_h(i)).sum::<f32>() + 16.;
+        let h = if matches!(m.items.first().and_then(|i|i.cmd.as_ref()),Some(Cmd::InsertText(_))) { 160. } else { h };
         let h = h.min(self.hgt - 24.).max(40.);
         let w = m.width.min(self.w - 16.);
         let a = m.anchor;
@@ -1443,6 +1454,18 @@ impl App {
         let (Some(m), Some(r)) = (&self.menu, self.menu_geometry()) else { return };
         p.c.fill(r, if t.dark { Color::rgb(0x2b2d31) } else { Color::rgb(0xffffff) });
         let icons = m.items.iter().any(|i| i.icon.is_some());
+        if matches!(m.items.first().and_then(|i|i.cmd.as_ref()),Some(Cmd::InsertText(_))) {
+            let size=(r.w-16.)/8.;
+            for (i,it) in m.items.iter().enumerate() {
+                let cell=Rect::new(r.x+8.+(i%8) as f32*size,r.y+8.+(i/8) as f32*size,size,size);
+                let hit=Hit::Cmd(it.cmd.clone().unwrap());
+                if p.is_hover(&hit) || m.focus==Some(i) {p.c.round(cell,8.,t.text.alpha(0.09));}
+                p.text_c(&it.label,cell,F16,t.text);
+                p.hits.push((cell,hit));
+            }
+            p.menu_rect=Some(r);
+            return;
+        }
         let inner = Rect::new(r.x, r.y + 8., r.w, r.h - 16.);
         p.c.clip(inner);
         let mut y = inner.y - m.scroll.pos;

@@ -581,6 +581,13 @@ impl App {
     }
     /// Keys pressed while a native text field has focus. Returns true when handled.
     pub fn edit_key(&mut self, h: HWND, vk: u16) -> bool {
+        if h == self.edits.body && ctrl() && vk == VK_K {
+            self.run(Cmd::LinkDialog(false));
+            return true;
+        }
+        if h == self.edits.body && self.menu.is_some() && matches!(vk, VK_DOWN | VK_UP | VK_RETURN | VK_ESCAPE) {
+            return self.menu_key(vk);
+        }
         let recipients = [self.edits.to, self.edits.cc, self.edits.bcc];
         if self.menu.is_some() && recipients.contains(&h) && matches!(vk, VK_DOWN | VK_UP | VK_RETURN | VK_ESCAPE) {
             if vk == VK_RETURN && self.menu.as_ref().is_some_and(|m| m.focus.is_none()) {
@@ -1022,12 +1029,13 @@ impl App {
             WM_LBUTTONUP => {
                 if let Some(Hit::Cmd(c)) = hit {
                     self.hover = None;
-                    let keep = matches!(c, Cmd::SendLaterMenu | Cmd::FromMenu | Cmd::HistoryMenu | Cmd::KeyMenu(_));
+                    let keep = matches!(c, Cmd::FormatMenu | Cmd::AppearanceMenu(_) | Cmd::EmojiMenu | Cmd::MoreTools(_) | Cmd::SendLaterMenu | Cmd::FromMenu | Cmd::HistoryMenu | Cmd::KeyMenu(_));
                     if !keep {
                         self.menu = None;
                     }
+                    let suggestion = matches!(c, Cmd::Suggest(_));
                     self.run(c);
-                    if let Some(i) = self.suggest_focus() {
+                    if let Some(i) = self.suggest_focus().filter(|_| suggestion && !self.smoke) {
                         unsafe { SetFocus(i) };
                     }
                 }
@@ -1219,6 +1227,12 @@ impl App {
     pub fn timer(&mut self, id: usize) {
         match id {
             1 => self.tick(),
+            7 => {
+                self.tray_add();
+                if self.tray {
+                    unsafe { KillTimer(self.h, 7) };
+                }
+            }
             2 => self.tick_animation(),
             3 => {
                 unsafe { KillTimer(self.h, 3) };

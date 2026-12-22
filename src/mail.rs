@@ -42,6 +42,7 @@ pub enum Job {
     Trash(String),
     Purge(String),
     Seen(String, bool),
+    ImapSeen(Vec<String>, bool),
     Move(String, usize),
     Send(Draft),
     Save(FilePart, PathBuf),
@@ -435,6 +436,11 @@ impl Account {
                 s.uid_mv(uid(id)?.to_string(), &folders[dest])?;
                 Ok(ResultData::Done)
             }
+            Job::ImapSeen(ids, read) => {
+                let set = uid_set(ids, validity)?;
+                s.uid_store(set, if read { r"+FLAGS.SILENT (\Seen)" } else { r"-FLAGS.SILENT (\Seen)" })?;
+                Ok(ResultData::Done)
+            }
             Job::Seen(id, read) => {
                 s.uid_store(
                     uid(id)?.to_string(),
@@ -468,6 +474,29 @@ impl Account {
         }
     }
 }
+fn uid_set(ids: Vec<String>, validity: u32) -> R<String> {
+    if ids.is_empty() {
+        return Err("No messages selected".into());
+    }
+    let prefix = format!("{validity}:");
+    let mut numbers = Vec::with_capacity(ids.len());
+    for id in ids {
+        let n: std::num::NonZeroU32 = id.strip_prefix(&prefix)
+            .ok_or("Mailbox changed. Refresh before continuing.")?.parse()?;
+        numbers.push(n.to_string());
+    }
+    Ok(numbers.join(","))
+}
+
+#[test]
+fn batch_uids_are_scoped_to_one_mailbox_generation() {
+    let ids = (1..=29).map(|n| format!("42:{n}")).collect();
+    assert_eq!(uid_set(ids, 42).unwrap().split(',').count(), 29);
+    for bad in ["41:2", "42:*", "42:1,2", "42:0"] {
+        assert!(uid_set(vec!["42:1".into(), bad.into()], 42).is_err());
+    }
+}
+
 pub fn content(m: &mailparse::ParsedMail) -> Body {
     fn find(m: &mailparse::ParsedMail, ty: &str) -> Option<String> {
         if m.ctype.params.contains_key("name")

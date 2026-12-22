@@ -36,6 +36,11 @@ pub unsafe fn capture(a: &mut App, name: &str) {
         canvas.end().unwrap();
     }
     GdiFlush();
+    // Owned popups sit above native child controls in the real window.
+    let saved_dc = SaveDC(dc);
+    if let Some(r) = a.menu_geometry() {
+        ExcludeClipRect(dc, a.px(r.x), a.px(r.y), a.px(r.r()), a.px(r.b()));
+    }
     // native child controls
     let mut child = GetWindow(a.h, GW_CHILD);
     while !child.is_null() {
@@ -52,6 +57,7 @@ pub unsafe fn capture(a: &mut App, name: &str) {
         }
         child = GetWindow(child, GW_HWNDNEXT);
     }
+    RestoreDC(dc,saved_dc);
     GdiFlush();
     let n = (wpx * hpx) as usize;
     let src = std::slice::from_raw_parts(bits as *const u8, n * 4);
@@ -187,6 +193,35 @@ pub fn smoke(a: &mut App) {
         a.render();
         a.layout();
         assert_eq!(a.rows.len(), 12);
+        // Switch tabs while a write is pending, then deliver an older list
+        // both before and after the batch acknowledgement.
+        let original = a.data.clone();
+        a.run(Cmd::Unread(true));
+        a.run(Cmd::SelectAll);
+        let selected = a.selected();
+        assert!(selected.len() > 1);
+        a.run(Cmd::Bulk(3));
+        assert!(a.rows.is_empty());
+        a.run(Cmd::View(0));
+        for ((owner, folder), rows) in &original {
+            a.tx.send(Event::Done(owner.clone(), *folder, Job::List(50),
+                Ok(ResultData::List(rows.clone())))).unwrap();
+        }
+        a.events();
+        assert!(a.rows.iter().all(|m| !m.unread));
+        a.busy.extend(original.keys().cloned());
+        let failed = &selected[0];
+        a.finished_batch(0, usize::MAX, 3, selected[1..].to_vec(), 1);
+        for ((owner, folder), rows) in &original {
+            a.tx.send(Event::Done(owner.clone(), *folder, Job::List(50),
+                Ok(ResultData::List(rows.clone())))).unwrap();
+        }
+        a.events();
+        assert_eq!(a.rows.iter().filter(|m| m.unread).count(), 1);
+        assert!(a.rows.iter().any(|m| m.unread && m.owner == failed.owner && m.id == failed.id));
+        assert!(a.stale_flags.is_empty());
+        a.data = original;
+        a.render();
         // wide list
         a.lib.single = true;
         resize(a, 1320, 840);
@@ -278,6 +313,40 @@ pub fn smoke(a: &mut App) {
         capture(a, "compose");
         a.run(Cmd::ComposeMax);
         capture(a, "compose_max");
+        a.mouse=(420.,a.hgt-46.);
+        a.run(Cmd::FormatMenu);
+        assert!(a.menu.as_ref().unwrap().items.len() >= 7);
+        capture(a,"compose_formats");
+        a.run(Cmd::EmojiMenu);
+        capture(a,"compose_emoji");
+        assert_eq!(a.menu_hits.len(),32);
+        a.run(Cmd::InsertText("🚀"));
+        assert!(txt(a.edits.body).contains("🚀"));
+        a.run(Cmd::LinkDialog(true));
+        set(a.edits.dialog,"https://example.org/");
+        a.run(Cmd::InsertLink(true));
+        assert!(a.dialog.is_some());
+        set(a.edits.dialog,"https://drive.google.com/file/d/example");
+        a.run(Cmd::InsertLink(true));
+        assert!(a.dialog.is_none());
+        assert!(txt(a.edits.body).contains("drive.google.com"));
+        crate::format::verify(a.edits.body);
+        resize(a, 458, 680);
+        capture(a, "compose_narrow");
+        let count = a.hits.iter().find_map(|(_,h)| match h {
+            Hit::Cmd(Cmd::MoreTools(n)) => Some(*n),
+            _ => None,
+        }).unwrap();
+        // Minimum window size varies with the display DPI.
+        assert!((1..=7).contains(&count));
+        a.run(Cmd::MoreTools(count));
+        for (_,cmd,_) in app::compose::TOOLS.into_iter().skip(count) {
+            assert!(a.menu.as_ref().unwrap().items.iter().any(|it| it.cmd.as_ref()==Some(&cmd)));
+        }
+        a.run(Cmd::MoreTools(4));
+        assert!(a.menu.as_ref().unwrap().items.iter().any(|it|it.cmd==Some(Cmd::Signature)));
+        a.menu = None;
+        resize(a,1440,900);
         a.compose = None;
         a.layout();
         // help dialog

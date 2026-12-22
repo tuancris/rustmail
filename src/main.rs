@@ -159,7 +159,19 @@ fn edit(parent: HWND, class: &str, id: i32, style: u32) -> HWND {
         )
     }
 }
+fn start_hidden(tray_requested: bool, has_accounts: bool) -> bool {
+    tray_requested && has_accounts
+}
+
+#[test]
+fn startup_visibility() {
+    assert!(start_hidden(true, true));
+    assert!(!start_hidden(false, true));
+    assert!(!start_hidden(true, false));
+}
+
 fn run(smoke: bool) {
+    let tray_requested = !smoke && std::env::args_os().any(|arg| arg == "--tray");
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if !smoke {
@@ -171,6 +183,7 @@ fn run(smoke: bool) {
             );
             if guard.is_null() || GetLastError() == ERROR_ALREADY_EXISTS {
                 // Bring the running copy to the front instead of starting twice.
+                if tray_requested { return; }
                 let other = FindWindowW(w(CLASS).as_ptr(), null());
                 if !other.is_null() {
                     windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(u32::MAX);
@@ -360,6 +373,8 @@ fn run(smoke: bool) {
             recent: Default::default(),
             history_stop: None,
             batch_running: false,
+            pending_flags: Default::default(),
+            stale_flags: Default::default(),
             dirty: false,
             flush_at: 0,
             errors: Default::default(),
@@ -446,12 +461,19 @@ fn run(smoke: bool) {
         a.layout();
         alerts::WINDOW.store(h as isize, Ordering::Relaxed);
         SetTimer(h, 1, 250, None);
+        let hidden = start_hidden(tray_requested, !a.acc.is_empty());
         APP.with(|s| s.replace(Some(a)));
-        ShowWindow(h, SW_SHOW);
-        UpdateWindow(h);
+        if !hidden {
+            ShowWindow(h, SW_SHOW);
+            UpdateWindow(h);
+        }
         alerts::register();
         with_app(|a| {
             a.tray_add();
+            if !a.tray {
+                // Explorer may still be starting at sign-in.
+                SetTimer(h, 7, 2000, None);
+            }
             for acct in a.acc.clone() {
                 a.watch(acct.clone());
                 a.job(acct, 0, Job::List(50));

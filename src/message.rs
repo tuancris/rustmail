@@ -15,6 +15,8 @@ pub struct FilePart {
     pub name: String,
     pub size: usize,
     pub source: Source,
+    #[serde(default)]
+    pub inline_photo: bool,
 }
 #[derive(Clone, Default, Debug)]
 pub struct Details {
@@ -73,6 +75,18 @@ pub fn clean(s: &str) -> String {
     }
 }
 impl FilePart {
+    pub fn photo_type(&self) -> Option<&'static str> {
+        if !self.inline_photo {
+            return None;
+        }
+        match self.name.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
+            "png" => Some("image/png"),
+            "jpg" | "jpeg" => Some("image/jpeg"),
+            "gif" => Some("image/gif"),
+            "webp" => Some("image/webp"),
+            _ => None,
+        }
+    }
     pub fn load(&self, a: &Account) -> R<Vec<u8>> {
         if self.size > LIMIT {
             return Err("Attachment exceeds 20 MiB".into());
@@ -141,18 +155,35 @@ impl Draft {
         }
         let text = SinglePart::plain(self.text.clone());
         if let Some(html) = &self.html {
-            let alt = MultiPart::alternative()
-                .singlepart(text)
-                .singlepart(SinglePart::html(html.clone()));
-            if self.files.is_empty() {
+            let mut related = MultiPart::related().singlepart(SinglePart::html(html.clone()));
+            let mut attachments = Vec::new();
+            let mut has_images = false;
+            for (i, (name, bytes)) in self.data(a)?.into_iter().enumerate() {
+                if let Some(kind) = self.files[i].photo_type() {
+                    has_images = true;
+                    related = related.singlepart(
+                        Attachment::new_inline_with_name(format!("photo{i}@rustmail"), name)
+                            .body(bytes, ContentType::parse(kind)?),
+                    );
+                } else {
+                    attachments.push(
+                        Attachment::new(name)
+                            .body(bytes, ContentType::parse("application/octet-stream")?),
+                    );
+                }
+            }
+            let alt = MultiPart::alternative().singlepart(text);
+            let alt = if has_images {
+                alt.multipart(related)
+            } else {
+                alt.singlepart(SinglePart::html(html.clone()))
+            };
+            if attachments.is_empty() {
                 return Ok(b.multipart(alt)?);
             }
             let mut parts = MultiPart::mixed().multipart(alt);
-            for (name, bytes) in self.data(a)? {
-                parts = parts.singlepart(
-                    Attachment::new(name)
-                        .body(bytes, ContentType::parse("application/octet-stream")?),
-                )
+            for file in attachments {
+                parts = parts.singlepart(file);
             }
             return Ok(b.multipart(parts)?);
         }
@@ -185,6 +216,7 @@ pub fn mime(m: &mailparse::ParsedMail) -> Details {
             || disp.disposition == mailparse::DispositionType::Attachment
         {
             let mut file = FilePart {
+                inline_photo: false,
                 name: clean(name.map_or("attachment.bin", String::as_str)),
                 size: m.raw_bytes.len(),
                 source: Source::Unavailable,
@@ -278,11 +310,25 @@ fn mime_round_trip() {
         html: Some("<b>body</b>".into()),
         title: "test".into(),
         files: vec![FilePart {
+            inline_photo: false,
             name: "report.xlsx".into(),
             size: 4,
             source: Source::Bytes(Arc::from(&b"test"[..])),
         }],
     };
+    let mut photo = d.clone();
+    photo.files.push(FilePart {
+        inline_photo: true,
+        name: "sample.png".into(),
+        size: 4,
+        source: Source::Bytes(Arc::from(&b"demo"[..])),
+    });
+    photo.render_body(&[]);
+    let wire = photo.smtp(&a).unwrap().formatted();
+    let parsed = mailparse::parse_mail(&wire).unwrap();
+    assert_eq!(mime(&parsed).inline.len(), 1);
+    assert_eq!(mime(&parsed).files.len(), 2);
+    assert!(photo.html.unwrap().contains("cid:photo1@rustmail"));
     let msg = d.smtp(&a).unwrap();
     assert_eq!(msg.envelope().to().len(), 4);
     let raw = msg.formatted();

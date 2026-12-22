@@ -3,9 +3,25 @@ use super::*;
 use crate::outbox::CopyMail;
 use crate::theme::icon;
 
+pub const TOOLS: [(char, Cmd, &str); 7] = [
+    ('A', Cmd::FormatMenu, "Formatting options"),
+    (icon::ATTACH, Cmd::Attach, "Attach files"),
+    (icon::LINK, Cmd::LinkDialog(false), "Insert link (Ctrl+K)"),
+    ('\u{E899}', Cmd::EmojiMenu, "Insert emoji"),
+    (icon::CLOUD, Cmd::LinkDialog(true), "Insert Google Drive link"),
+    (icon::IMAGE, Cmd::Photo, "Insert photos below message"),
+    (icon::EDIT, Cmd::Signature, "Insert signature"),
+];
+
 impl App {
     pub fn compose_edits(&self) -> [HWND; 5] {
-        [self.edits.to, self.edits.cc, self.edits.bcc, self.edits.subject, self.edits.body]
+        [
+            self.edits.to,
+            self.edits.cc,
+            self.edits.bcc,
+            self.edits.subject,
+            self.edits.body,
+        ]
     }
     pub fn fields(&self) -> [String; 5] {
         self.compose_edits().map(txt)
@@ -85,12 +101,21 @@ impl App {
             } else {
                 let quoted = body
                     .lines()
-                    .map(|l| if l.is_empty() { ">".to_string() } else { format!("> {l}") })
+                    .map(|l| {
+                        if l.is_empty() {
+                            ">".to_string()
+                        } else {
+                            format!("> {l}")
+                        }
+                    })
                     .collect::<Vec<_>>()
                     .join("\r\n");
                 text += &format!(
                     "\r\n\r\nOn {}, {} wrote:\r\n{}",
-                    long_date(m.stamp, language::Language::En).split(" (").next().unwrap_or(""),
+                    long_date(m.stamp, language::Language::En)
+                        .split(" (")
+                        .next()
+                        .unwrap_or(""),
                     m.from,
                     quoted
                 );
@@ -180,7 +205,12 @@ impl App {
                 self.defer(secs)?;
                 let when = long_date(features::now() + secs, self.lib.language);
                 self.toast(
-                    &localized!(self.lib.language, "Send scheduled for {}", "Đã hẹn gửi vào {}", when.split(" (").next().unwrap_or("")),
+                    &localized!(
+                        self.lib.language,
+                        "Send scheduled for {}",
+                        "Đã hẹn gửi vào {}",
+                        when.split(" (").next().unwrap_or("")
+                    ),
                     Some((self.tr("Undo").into(), Cmd::UndoSend)),
                 );
             }
@@ -208,9 +238,151 @@ impl App {
                 self.layout();
                 self.say(self.tr("Draft discarded"))
             }
-            Cmd::Attach => {
-                for p in choose_many(self.h) {
-                    self.drop_files(vec![p])?
+            Cmd::FormatMenu | Cmd::AppearanceMenu(_) | Cmd::EmojiMenu | Cmd::MoreTools(_) => {
+                let items = match cmd {
+                    Cmd::AppearanceMenu(color) => {
+                        let labels: &[&str] = if color {
+                            &["Automatic", "Blue", "Red", "Green", "Purple"]
+                        } else {
+                            &["Normal", "Small", "Large", "Huge"]
+                        };
+                        labels
+                            .iter()
+                            .enumerate()
+                            .map(|(i, label)| item(self.tr(label), None, Cmd::Appearance(color, i)))
+                            .collect()
+                    }
+                    Cmd::FormatMenu => vec![
+                        item(self.tr("Text size"), None, Cmd::AppearanceMenu(false)),
+                        item(self.tr("Text color"), None, Cmd::AppearanceMenu(true)),
+                        item(self.tr("Undo"), Some(icon::UNDO), Cmd::EditUndo(false)),
+                        item(self.tr("Redo"), Some('\u{E7A6}'), Cmd::EditUndo(true)),
+                        item(self.tr("Bold (Ctrl+B)"), Some(icon::BOLD), Cmd::Bold),
+                        item(self.tr("Italic (Ctrl+I)"), Some(icon::ITALIC), Cmd::Italic),
+                        item(self.tr("Underline (Ctrl+U)"), Some(icon::UNDERLINE), Cmd::Underline),
+                        item(self.tr("Strikethrough"), None, Cmd::Strike),
+                        item(self.tr("Remove formatting"), None, Cmd::ClearStyle),
+                        item(self.tr("Bullet"), None, Cmd::InsertText("• ")),
+                        item(self.tr("Quote"), None, Cmd::InsertText("> ")),
+                    ],
+                    Cmd::EmojiMenu => [
+                        "😀", "😊", "😂", "😍", "🥳", "👍", "🙏", "❤️", "🎉", "✅", "👋", "🔥", "⭐", "🚀", "💡", "👌",
+                        "🤝", "👏", "💪", "💯", "📌", "📅", "📎", "💌", "🌷", "☕", "🤔", "😅", "🙏🏻", "😉", "😎", "✨",
+                    ]
+                    .into_iter()
+                    .map(|s| item(s, None, Cmd::InsertText(s)))
+                    .collect(),
+                    Cmd::MoreTools(n) => {
+                        let mut items: Vec<_> = TOOLS
+                            .into_iter()
+                            .skip(n)
+                            .map(|(ic, c, label)| item(self.tr(label), (ic != 'A').then_some(ic), c))
+                            .collect();
+                        items.push(item(self.tr("Save draft (Ctrl+S)"), Some(icon::SAVE), Cmd::SaveDraft));
+                        items.push(item(self.tr("Schedule send"), Some(icon::CLOCK), Cmd::SendLaterMenu));
+                        items.push(item(self.tr("Full screen"), Some(icon::EXPAND), Cmd::ComposeMax));
+                        items
+                    }
+                    _ => unreachable!(),
+                };
+                let (x, y) = self.mouse;
+                self.menu = Some(Menu {
+                    anchor: Rect::new(x, y, 1., 1.),
+                    items,
+                    width: if cmd == Cmd::EmojiMenu { 304. } else { 260. },
+                    focus: None,
+                    scroll: Scroll::default(),
+                    up: true,
+                });
+            }
+            Cmd::LinkDialog(drive) => {
+                self.dialog = Some(Dialog {
+                    title: self
+                        .tr(if drive {
+                            "Insert Google Drive link"
+                        } else {
+                            "Insert link (Ctrl+K)"
+                        })
+                        .into(),
+                    body: self
+                        .tr(if drive {
+                            "Paste a Drive or Docs sharing link. Check access before sending."
+                        } else {
+                            "Enter an HTTP or HTTPS address. It will replace the selected text."
+                        })
+                        .into(),
+                    buttons: vec![
+                        (self.tr("Cancel").into(), Cmd::CloseDialog, false),
+                        (self.tr("Insert").into(), Cmd::InsertLink(drive), true),
+                    ],
+                    input: true,
+                    sections: vec![],
+                });
+                set(self.edits.dialog, "");
+                self.layout();
+                if !self.smoke {
+                    unsafe {
+                        windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus(self.edits.dialog);
+                    }
+                }
+            }
+            Cmd::Appearance(_, _)
+            | Cmd::InsertLink(_)
+            | Cmd::InsertText(_)
+            | Cmd::Signature
+            | Cmd::ClearStyle
+            | Cmd::EditUndo(_) => {
+                let h = self.edits.body;
+                match cmd {
+                    Cmd::InsertLink(drive) => {
+                        let Some(url) = format::web_url(txt(self.edits.dialog).trim(), drive) else {
+                            let msg = self
+                                .tr(if drive {
+                                    "Use an HTTPS link from drive.google.com or docs.google.com."
+                                } else {
+                                    "Enter a valid HTTP or HTTPS address."
+                                })
+                                .to_owned();
+                            if let Some(d) = &mut self.dialog {
+                                d.body = msg;
+                            }
+                            self.layout();
+                            return Ok(true);
+                        };
+                        self.dialog = None;
+                        self.layout();
+                        format::insert(h, &url, true);
+                    }
+                    Cmd::InsertText(s) => format::insert(h, s, false),
+                    Cmd::Signature => {
+                        let owner = &self.compose.as_ref().unwrap().from;
+                        let sig = self
+                            .acc
+                            .iter()
+                            .find(|a| &a.addr == owner)
+                            .map(|a| a.signature.as_str())
+                            .filter(|s| !s.is_empty())
+                            .ok_or(self.tr("Set a signature in account settings first."))?;
+                        format::insert(h, sig, false);
+                    }
+                    Cmd::Appearance(color, i) => format::appearance(h, (!color).then_some(i), color.then_some(i)),
+                    Cmd::ClearStyle => format::clear(h),
+                    Cmd::EditUndo(redo) => {
+                        send(h, if redo { WM_USER + 84 } else { WM_UNDO }, 0, 0);
+                    }
+                    _ => unreachable!(),
+                }
+                if !self.smoke {
+                    unsafe {
+                        windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus(h);
+                    }
+                }
+                self.touch_draft();
+            }
+            Cmd::Attach | Cmd::Photo => {
+                let paths = choose_many(self.h, cmd == Cmd::Photo);
+                if !paths.is_empty() {
+                    self.add_files(paths, cmd == Cmd::Photo)?;
                 }
             }
             Cmd::RemoveFile(i) => {
@@ -222,10 +394,11 @@ impl App {
                 self.touch_draft();
                 self.layout()
             }
-            Cmd::Bold | Cmd::Italic | Cmd::Underline => {
+            Cmd::Bold | Cmd::Italic | Cmd::Underline | Cmd::Strike => {
                 let bit = match cmd {
                     Cmd::Bold => 1,
                     Cmd::Italic => 2,
+                    Cmd::Strike => 8,
                     _ => 4,
                 };
                 format::toggle(self.edits.body, bit);
@@ -234,7 +407,9 @@ impl App {
             Cmd::FromMenu => {
                 let c = self.compose.as_ref().unwrap();
                 if c.kind != Kind::New && c.kind != Kind::Draft {
-                    return Err(self.tr("Replies are sent from the account that received the message").into());
+                    return Err(self
+                        .tr("Replies are sent from the account that received the message")
+                        .into());
                 }
                 let items = self
                     .acc
@@ -336,19 +511,11 @@ impl App {
     pub fn suggest(&mut self, field: i32) {
         let h = [self.edits.to, self.edits.cc, self.edits.bcc][field.clamp(0, 2) as usize];
         let cur = txt(h);
-        let token = cur
-            .rsplit([',', ';'])
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_lowercase();
+        let token = cur.rsplit([',', ';']).next().unwrap_or("").trim().to_lowercase();
         let mut out = vec![];
         if token.len() >= 1 {
             let mut seen = HashSet::new();
-            let already: HashSet<String> = cur
-                .split([',', ';'])
-                .map(|s| email_of(s).to_lowercase())
-                .collect();
+            let already: HashSet<String> = cur.split([',', ';']).map(|s| email_of(s).to_lowercase()).collect();
             let mut push = |s: &str| {
                 let e = email_of(s).to_lowercase();
                 if e.contains('@')
@@ -515,6 +682,9 @@ impl App {
         Ok(())
     }
     pub fn drop_files(&mut self, paths: Vec<PathBuf>) -> R<()> {
+        self.add_files(paths, false)
+    }
+    fn add_files(&mut self, paths: Vec<PathBuf>, inline_photo: bool) -> R<()> {
         if self.compose.is_none() {
             self.write(Kind::New)?;
         }
@@ -527,17 +697,16 @@ impl App {
                 return Err(self.tr("Choose regular files").into());
             }
             let size = meta.len() as usize;
-            if size > LIMIT
-                || files
-                    .iter()
-                    .map(|f| f.size)
-                    .fold(size, usize::saturating_add)
-                    > LIMIT
-            {
+            if size > LIMIT || files.iter().map(|f| f.size).fold(size, usize::saturating_add) > LIMIT {
                 return Err(self.tr("Attachments are limited to 20 MB in total").into());
             }
             files.push(FilePart {
-                name: clean(&p.file_name().ok_or(language.text("Missing filename"))?.to_string_lossy()),
+                inline_photo,
+                name: clean(
+                    &p.file_name()
+                        .ok_or(language.text("Missing filename"))?
+                        .to_string_lossy(),
+                ),
                 size,
                 source: Source::Local(p),
             });
@@ -549,12 +718,16 @@ impl App {
         Ok(())
     }
 }
-pub fn choose_many(h: HWND) -> Vec<PathBuf> {
+pub fn choose_many(h: HWND, photos: bool) -> Vec<PathBuf> {
     use windows_sys::Win32::UI::Controls::Dialogs::*;
     let mut buf = vec![0u16; 65536];
     unsafe {
         let mut dlg: OPENFILENAMEW = std::mem::zeroed();
         dlg.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as _;
+        let filter = w("Images\0*.png;*.jpg;*.jpeg;*.gif;*.webp\0");
+        if photos {
+            dlg.lpstrFilter = filter.as_ptr();
+        }
         dlg.hwndOwner = h;
         dlg.lpstrFile = buf.as_mut_ptr();
         dlg.nMaxFile = buf.len() as _;

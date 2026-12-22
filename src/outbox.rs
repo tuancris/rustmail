@@ -18,14 +18,19 @@ pub struct CopyMail {
 impl CopyMail {
     pub fn draft(&self) -> R<Draft> {
         let mut d = Draft::parse(&self.fields, &self.files)?;
-        d.html = format::html(&d.text, &self.runs);
+        d.render_body(&self.runs);
         Ok(d)
     }
     pub fn label(&self, language: language::Language) -> String {
         let state = if self.review {
             language.text("Check Sent before retrying").into()
         } else if let Some(at) = self.due {
-            localized!(language, "Scheduled {}", "Hẹn gửi {}", crate::app::long_date(at, language))
+            localized!(
+                language,
+                "Scheduled {}",
+                "Hẹn gửi {}",
+                crate::app::long_date(at, language)
+            )
         } else {
             language.text("Draft").into()
         };
@@ -41,6 +46,21 @@ impl CopyMail {
     }
 }
 impl Draft {
+    pub fn render_body(&mut self, runs: &[format::Run]) {
+        let mut images = String::new();
+        for (i, file) in self.files.iter().enumerate() {
+            if file.photo_type().is_some() {
+                images += &format!(
+                    r#"<div><img src="cid:photo{i}@rustmail" style="max-width:100%;height:auto" alt="Photo"></div>"#
+                );
+            }
+        }
+        self.html = if images.is_empty() && runs.is_empty() {
+            None
+        } else {
+            format::html(&self.text, runs).map(|s| s + &images)
+        };
+    }
     pub fn parse(fields: &[String; 5], files: &[FilePart]) -> R<Self> {
         let mut groups = [
             addresses(&fields[0])?,

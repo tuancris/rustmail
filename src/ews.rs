@@ -89,6 +89,9 @@ fn request(a: &Account, op: &str, q: String, on_mail: Option<&dyn Fn()>) -> R<St
                 ))?;
                 continue;
             }
+            if status == 401 {
+                return Err("EWS 401: Sign-in failed. Check your Windows domain and username or use your full UPN. Check your password and EWS access.".into());
+            }
             if status != 200 {
                 return Err(
                     format!("EWS HTTP {status}. Check EWS access, server and NTLM.").into(),
@@ -213,7 +216,7 @@ pub fn exec(a: &Account, f: usize, j: Job, offset: usize, peek: bool) -> R<Resul
         ),
         Job::Send(d) => return deliver(a, d),
         Job::Category(..) => return Err("Not Gmail".into()),
-        Job::Save(..) | Job::Peek(_) | Job::Prefetch(_) => unreachable!(),
+        Job::ImapSeen(..) | Job::Save(..) | Job::Peek(_) | Job::Prefetch(_) => unreachable!(),
     };
     let xml = post(a, op, q)?;
     let doc = roxmltree::Document::parse(&xml)?;
@@ -485,6 +488,7 @@ fn details(node: roxmltree::Node, owner: &str) -> Details {
             _ => Source::Unavailable,
         };
         d.files.push(FilePart {
+            inline_photo:false,
             name: clean(field("Name")),
             size: field("Size").parse().unwrap_or_default(),
             source,
@@ -533,9 +537,12 @@ fn deliver(a: &Account, d: &Draft) -> R<ResultData> {
     let mut q = format!(
         r#"<m:CreateAttachment><m:ParentItemId Id="{id}" ChangeKey="{key}"/><m:Attachments>"#
     );
-    for (name, b) in data {
+    for (i,(name, b)) in data.into_iter().enumerate() {
+        let inline = d.files[i].photo_type().map(|kind| format!(
+            "<t:ContentType>{kind}</t:ContentType><t:ContentId>photo{i}@rustmail</t:ContentId><t:IsInline>true</t:IsInline>"
+        )).unwrap_or_default();
         q += &format!(
-            "<t:FileAttachment><t:Name>{}</t:Name><t:Content>{}</t:Content></t:FileAttachment>",
+            "<t:FileAttachment><t:Name>{}</t:Name>{inline}<t:Content>{}</t:Content></t:FileAttachment>",
             esc(&name),
             STANDARD.encode(b)
         )

@@ -124,6 +124,19 @@ pub enum Cmd {
     CloseCompose,
     Attach,
     RemoveFile(usize),
+    FormatMenu,
+    AppearanceMenu(bool),
+    Appearance(bool,usize),
+    EmojiMenu,
+    MoreTools(usize),
+    LinkDialog(bool),
+    InsertLink(bool),
+    Photo,
+    Signature,
+    InsertText(&'static str),
+    Strike,
+    ClearStyle,
+    EditUndo(bool),
     Bold,
     Italic,
     Underline,
@@ -432,6 +445,10 @@ pub struct App {
     pub recent: Recent,
     pub history_stop: Option<Arc<AtomicBool>>,
     pub batch_running: bool,
+    // Original unread values for rollback, then a one-response guard for
+    // any folder refresh already in flight when the write completes.
+    pub pending_flags: HashMap<(String, usize), HashMap<String, bool>>,
+    pub stale_flags: HashMap<(String, usize), HashSet<String>>,
     pub dirty: bool,
     pub flush_at: i64,
     pub errors: HashMap<String, String>,
@@ -1250,6 +1267,24 @@ impl App {
     // -----------------------------------------------------------------
     // Background results
     // -----------------------------------------------------------------
+    fn preserve_flags(&self, k: &(String, usize), rows: &mut [Mail]) {
+        let pending = self.pending_flags.get(k);
+        let stale = self.stale_flags.get(k);
+        if pending.is_none() && stale.is_none() {
+            return;
+        }
+        if let Some(current) = self.data.get(k) {
+            let flags: HashMap<_, _> = current.iter().filter(|m| {
+                pending.is_some_and(|p| p.contains_key(&m.id))
+                    || stale.is_some_and(|s| s.contains(&m.id))
+            }).map(|m| (m.id.as_str(), m.unread)).collect();
+            for m in rows {
+                if let Some(&unread) = flags.get(m.id.as_str()) {
+                    m.unread = unread;
+                }
+            }
+        }
+    }
     pub fn events(&mut self) {
         let mut list_changed = false;
         while let Ok(e) = self.rx.try_recv() {
@@ -1260,7 +1295,8 @@ impl App {
                     }
                 }
                 Event::Images(gen, got) => self.images_arrived(gen, got),
-                Event::History(k, rows) => {
+                Event::History(k, mut rows) => {
+                    self.preserve_flags(&k, &mut rows);
                     if self.lib.private || !self.acc.iter().any(|a| a.addr == k.0) {
                         continue;
                     }
@@ -1353,6 +1389,9 @@ impl App {
             }
             Job::List(_) => {
                 self.busy.remove(&(addr.clone(), f));
+                if r.is_err() {
+                    self.stale_flags.remove(&(addr.clone(), f));
+                }
                 if f == 0 && self.pending_wakes.remove(&addr) {
                     let _ = self.tx.send(Event::Wake(addr.clone()));
                 }
@@ -1435,6 +1474,8 @@ impl App {
                     self.status.clear()
                 }
                 let k = (addr.clone(), f);
+                self.preserve_flags(&k, &mut rows);
+                self.stale_flags.remove(&k);
                 let full = self.lib.full.contains(&k);
                 if full {
                     rows.sort_by_key(|m| std::cmp::Reverse(m.stamp));

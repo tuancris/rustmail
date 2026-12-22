@@ -286,6 +286,15 @@ pub fn smoke(a: &mut App) {
         assert_eq!(a.cursor(), IDC_HAND);
         capture(a, "reader_email_buttons_hover");
         a.mouse_leave();
+        let original = a.picked.clone();
+        let mut long = original.clone().unwrap();
+        long.from = format!("no-reply-{}@mail.example.org", "abc123".repeat(8));
+        a.picked = Some(long);
+        a.lib.language = language::Language::Vi;
+        resize(a, 960, 760);
+        capture(a, "reader_long_sender_vi");
+        a.picked = original;
+        a.lib.language = old_language;
         // split view with a rich HTML card
         a.lib.single = false;
         a.run(Cmd::Open(1));

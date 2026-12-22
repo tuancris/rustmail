@@ -1194,7 +1194,11 @@ lh_document_t* lh_document_create_from_string(
         // litehtml has no `start`; `left` is its LTR equivalent.
         std::string master = master_css
             ? master_css
-            : (std::string(litehtml::master_css) + "\ntable { text-align: left; }\n");
+            : (std::string(litehtml::master_css) + "\ntable { text-align: left; }\n"
+               // Legacy email layouts center nested button tables via the parent cell.
+               // Keep this in the UA sheet so author margins still win.
+               "center > table, td[align=center] > table, th[align=center] > table, "
+               "div[align=center] > table { margin-left:auto; margin-right:auto; }\n");
         std::string user   = user_styles ? user_styles : "";
 
         litehtml::document::ptr doc =

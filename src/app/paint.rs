@@ -818,10 +818,18 @@ impl App {
         let name = name_of(&m.from);
         let email = email_of(&m.from);
         p.avatar(r.x + 44., y + 20., 20., &name, &features::sender(m));
-        let nw = p.width(&name, F14B);
-        p.text(&name, Rect::new(left, y, nw + 4., 22.), F14B, t.text);
-        if email != name {
-            p.text(&format!("<{email}>"), Rect::new(left + nw + 6., y + 1., (width - nw - 260.).max(40.), 22.), F12, t.text3);
+        let rx = r.r() - 28.;
+        let date = long_date(m.stamp, p.lang);
+        let dw = (p.width(&date, F12) + 4.).min(260.);
+        let available = (rx - 96. - left).max(0.);
+        let nw = p.width(&name, F14B) + 4.;
+        // Move the timestamp beside recipients when a long sender needs the first row.
+        let second = nw + dw + 12. > available;
+        let show_date = width > 420.;
+        let sender_width = if show_date && !second { available - dw - 12. } else { available };
+        p.text(&name, Rect::new(left, y, nw.min(sender_width), 22.), F14B, t.text);
+        if email != name && sender_width - nw >= 48. {
+            p.text(&format!("<{email}>"), Rect::new(left + nw + 2., y + 1., sender_width - nw - 2., 22.), F12, t.text3);
         }
         let details = self.displayed.as_ref().and_then(|b| b.details()).cloned().unwrap_or_default();
         let me: HashSet<String> = self.acc.iter().map(|a| a.addr.to_lowercase()).collect();
@@ -835,7 +843,8 @@ impl App {
                 .collect();
             if names.is_empty() { p.tr("to me").into() } else { localized!(p.lang, "to {}", "đến {}", names.join(", ")) }
         };
-        let tw = p.width(&to_line, F12).min(width - 220.);
+        let recipient_end = if show_date && second { rx - dw - 12. } else { rx - 96. };
+        let tw = p.width(&to_line, F12).min((recipient_end - left - 22.).max(0.));
         let tr = Rect::new(left, y + 22., tw + 22., 20.);
         if p.is_hover(&Hit::Cmd(Cmd::Details)) {
             p.c.round(tr.inset(-4., 0.), 4., t.text.alpha(0.06));
@@ -845,14 +854,12 @@ impl App {
         p.cmd(tr, Cmd::Details);
         // right side: date, star, reply, more
         let starred = self.lib.stars.contains(&k);
-        let rx = r.r() - 28.;
         p.icon_btn_ex(rx, y + 12., icon::MORE_V, Cmd::MoreMenu, p.tr("More"), 36., t.text2);
         p.icon_btn_ex(rx - 38., y + 12., icon::REPLY, Cmd::Reply, p.tr("Reply (R)"), 36., t.text2);
         p.icon_btn_ex(rx - 76., y + 12., if starred { icon::STAR_FILL } else { icon::STAR }, Cmd::Star, if starred { p.tr("Starred") } else { p.tr("Not starred") }, 36., if starred { t.star } else { t.text2 });
-        let date = long_date(m.stamp, p.lang);
-        let dw = p.width(&date, F12).min(260.);
-        if width > 420. {
-            p.text_r(&date, Rect::new(rx - 100. - dw, y + 2., dw + 4., 20.), F12, t.text2);
+        if show_date {
+            let (right, top) = if second { (rx, y + 24.) } else { (rx - 96., y + 2.) };
+            p.text_r(&date, Rect::new(right - dw, top, dw, 20.), F12, t.text2);
         }
         y += 52.;
         if self.reader.details {

@@ -1108,3 +1108,19 @@ fn plain_text_and_conversion() {
     let t = to_text("<html><head><style>p{}</style></head><body><p>One <b>two</b></p><div>Three<br>Four</div></body></html>");
     assert_eq!(t, "One two\nThree\nFour");
 }
+
+#[test]
+fn centered_mail_buttons() {
+    for (outer, inner) in [("align=center", ""), ("", "align=center"), ("", "style='margin:0 auto'")] {
+        for width in [360., 720.] {
+            let html = format!("<table width=100% cellspacing=0 cellpadding=0><tr><td {outer}><table {inner} cellspacing=0 cellpadding=0><tr><td style='background:#123456;padding:12px 32px'><a href='https://example.org/test'>Sign in</a></td></tr></table></td></tr></table>");
+            let page = layout(&html, width, 400., Default::default()).unwrap();
+            let b = page.ops.iter().find_map(|op| match op {
+                Op::Fill(p,c,_) if c.r == 18 && c.g == 52 && c.b == 86 => Some(p),
+                _ => None,
+            }).unwrap();
+            let center = b.x + b.width / 2.;
+            assert!((center - width / 2.).abs() <= 1., "{outer} {inner} {width} {center}");
+        }
+    }
+}

@@ -154,6 +154,8 @@ pub enum Cmd {
     RevealSecret,
     CopyDeviceCode,
     OpenDeviceLogin,
+    GoogleAppPassword,
+    GoogleTwoStep,
     AccountAlerts(usize),
     RemoveAccount(usize),
     RemoveAccountNow(String),

@@ -96,7 +96,7 @@ Enable **Keep running in the background** to keep receiving alerts after closing
 
 | Account | What you need |
 | --- | --- |
-| Gmail | Two-step verification and a Google app password, where available |
+| Gmail | Enable 2-Step Verification, then select **Continue with Google**. Choose the matching account, create an app password named RustMail and paste the 16-character code into RustMail. Some accounts restrict app passwords. [Google help](https://support.google.com/accounts/answer/185833) |
 | Microsoft 365 or Outlook.com | Your own Entra public client ID with device flow and delegated Exchange Online permissions `IMAP.AccessAsUser.All` and `SMTP.Send`. The mailbox must allow IMAP and SMTP AUTH. |
 | On-premises Exchange | A trusted HTTPS EWS endpoint, NTLM credentials and your Windows domain or UPN |
 | Other IMAP providers | IMAP over TLS, typically port 993, and SMTP with STARTTLS, typically port 587 |

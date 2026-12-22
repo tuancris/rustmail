@@ -41,13 +41,29 @@ pub fn form_labels(provider: usize) -> [Option<&'static str>; 5] {
 }
 pub fn provider_help(provider: usize) -> &'static str {
     match provider {
-        0 => "Turn on 2-Step Verification, then create an app password at myaccount.google.com/apppasswords. Never enter your main Google password.",
+        0 => "Choose your Google account, name the app RustMail and click Create. Return here and paste the 16-character code. Never enter your Google password.",
         1 => "Use the public client ID of your Entra app registration with device code flow and IMAP / SMTP delegated permissions. You'll get a code to enter at microsoft.com/devicelogin.",
         2 => "Exchange Web Services over HTTPS with NTLM. Use only a server confirmed by your IT team. Leave the domain blank when using a full UPN.",
         3 => "Works with most providers. IMAP over TLS on port 993 and SMTP with STARTTLS on port 587.",
         _ => "Bearer token and HTTPS session URL. Session, API and download endpoints must share one origin.",
     }
 }
+
+pub(super) fn google_code(input: &str) -> Option<String> {
+    let code: String = input.split_whitespace().collect();
+    (code.len() == 16 && code.bytes().all(|c| c.is_ascii_alphanumeric())).then_some(code)
+}
+
+#[cfg(test)]
+#[test]
+fn google_code_accepts_grouped_paste() {
+    assert_eq!(google_code("abcd efgh\u{a0}ijkl mnop ").as_deref(), Some("abcdefghijklmnop"));
+    assert_eq!(google_code("abcdefghijklmnop"), google_code("abcd efgh ijkl mnop"));
+    assert!(google_code("123456").is_none());
+    assert!(google_code("abcdefghijklmnopq").is_none());
+}
+
+pub const GOOGLE_ROW: f32 = 54.;
 
 impl App {
     pub fn load_signature(&mut self) {
@@ -164,6 +180,10 @@ impl App {
                 actions::clipboard(self.h, &self.device_code);
                 self.say(self.tr("Code copied"))
             }
+            Cmd::GoogleAppPassword => actions::open_url(self.h,
+                "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fmyaccount.google.com%2Fapppasswords"),
+            Cmd::GoogleTwoStep => actions::open_url(self.h,
+                "https://myaccount.google.com/signinoptions/two-step-verification"),
             Cmd::OpenDeviceLogin => actions::open_url(self.h, "https://microsoft.com/devicelogin"),
             Cmd::AccountAlerts(i) => {
                 let mut accounts = self.acc.clone();
@@ -461,7 +481,9 @@ impl App {
                     a.user = a.addr.clone()
                 }
             }
-            0 => a.pass = secret.replace(' ', ""),
+            0 => {
+                a.pass = google_code(&secret).ok_or(self.tr("Paste the 16-character app password from Google."))?;
+            }
             1 => {
                 a.client = secret.trim().into();
                 if a.client.len() != 36

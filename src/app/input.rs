@@ -59,6 +59,9 @@ impl App {
         let x = card.x + (card.w - w) / 2.;
         let mut y = card.y + 32. + 56. + 76.;
         let (_, hh) = self.fonts.measure_wrapped(self.tr(provider_help(self.provider)), font(13., 400), w);
+        if self.provider == 0 {
+            y += super::settings::GOOGLE_ROW;
+        }
         y += hh + 16.;
         let mut out = [None; 5];
         for (i, l) in form_labels(self.provider).iter().enumerate() {

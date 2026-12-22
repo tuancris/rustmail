@@ -181,6 +181,13 @@ pub fn smoke(a: &mut App) {
         assert_eq!(a.screen, Screen::Setup);
         a.layout();
         capture(a, "setup");
+        assert!(a.hits.iter().any(|(_, h)| *h == Hit::Cmd(Cmd::GoogleAppPassword)));
+        a.lib.language = language::Language::Vi;
+        a.layout();
+        capture(a, "setup_google_vi");
+        assert!(a.hits.iter().any(|(_, h)| *h == Hit::Cmd(Cmd::GoogleTwoStep)));
+        a.lib.language = language::Language::En;
+        a.layout();
         for p in 0..5 {
             a.run(Cmd::Provider(p));
         }

@@ -1772,6 +1772,12 @@ impl App {
             p.hit(r, h);
         }
         y += 76.;
+        if self.provider == 0 {
+            let half = (w - 8.) / 2.;
+            p.button(Rect::new(x, y, half, 40.), p.tr("Continue with Google"), Some(icon::OPEN), Cmd::GoogleAppPassword, 0);
+            p.button(Rect::new(x + half + 8., y, half, 40.), p.tr("Enable 2-Step Verification"), None, Cmd::GoogleTwoStep, 3);
+            y += super::settings::GOOGLE_ROW;
+        }
         let help = p.tr(provider_help(self.provider));
         let (_, hh) = p.f.measure_wrapped(help, F13, w);
         p.c.wrapped(p.f, help, Rect::new(x, y, w, hh + 2.), F13, t.text2);

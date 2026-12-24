@@ -373,6 +373,7 @@ fn run(smoke: bool) {
             recent: Default::default(),
             history_stop: None,
             batch_running: false,
+            single_flags: Default::default(),
             pending_flags: Default::default(),
             stale_flags: Default::default(),
             dirty: false,

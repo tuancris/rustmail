@@ -416,7 +416,7 @@ impl Account {
             Job::Read(id) => {
                 let set = s.uid_fetch(
                     uid(id)?.to_string(),
-                    if peek { "BODY.PEEK[]" } else { "BODY[]" },
+                    "BODY.PEEK[]",
                 )?;
                 let raw = set
                     .iter()

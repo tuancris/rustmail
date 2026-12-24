@@ -449,6 +449,7 @@ pub struct App {
     pub batch_running: bool,
     // Original unread values for rollback, then a one-response guard for
     // any folder refresh already in flight when the write completes.
+    pub single_flags: HashMap<(String, usize, String), (bool, bool)>,
     pub pending_flags: HashMap<(String, usize), HashMap<String, bool>>,
     pub stale_flags: HashMap<(String, usize), HashSet<String>>,
     pub dirty: bool,
@@ -901,16 +902,13 @@ impl App {
             self.layout();
         }
         if m.unread {
-            self.update_flag(&m.owner, self.folder, &m.id, true);
+            if let Some(a) = self.acc.iter().find(|a| a.addr == m.owner).cloned() {
+                self.set_read(a, &m, true);
+            }
         }
         let cached = self.recent.get(&k).cloned();
         if let Some(body) = cached {
             self.display(body);
-            if m.unread {
-                if let Some(a) = self.acc.iter().find(|a| a.addr == m.owner).cloned() {
-                    self.job(a, self.folder, Job::Seen(m.id.clone(), true))
-                }
-            }
         } else {
             let disk = if !self.lib.private
                 && self.lib.full.contains(&(m.owner.clone(), self.folder))
@@ -1113,6 +1111,18 @@ impl App {
         }
         self.animate();
     }
+    // Serialize changes to a single message. Keep the last confirmed value
+    // for rollback and coalesce further clicks while the write is in flight.
+    fn set_read(&mut self, a: Account, m: &Mail, read: bool) {
+        let key = (m.owner.clone(), self.folder, m.id.clone());
+        self.update_flag(&m.owner, self.folder, &m.id, read);
+        if let Some((_, desired)) = self.single_flags.get_mut(&key) {
+            *desired = read;
+        } else {
+            self.single_flags.insert(key, (!m.unread, read));
+            self.job(a, self.folder, Job::Seen(m.id.clone(), read));
+        }
+    }
     pub fn update_flag(&mut self, addr: &str, f: usize, id: &str, read: bool) {
         if let Some(m) = self
             .data
@@ -1272,12 +1282,16 @@ impl App {
     fn preserve_flags(&self, k: &(String, usize), rows: &mut [Mail]) {
         let pending = self.pending_flags.get(k);
         let stale = self.stale_flags.get(k);
-        if pending.is_none() && stale.is_none() {
+        if pending.is_none() && stale.is_none() && self.single_flags.is_empty() {
             return;
         }
+        let singles: HashSet<_> = self.single_flags.keys()
+            .filter(|(owner, folder, _)| owner == &k.0 && *folder == k.1)
+            .map(|(_, _, id)| id.as_str()).collect();
         if let Some(current) = self.data.get(k) {
             let flags: HashMap<_, _> = current.iter().filter(|m| {
-                pending.is_some_and(|p| p.contains_key(&m.id))
+                singles.contains(m.id.as_str())
+                    || pending.is_some_and(|p| p.contains_key(&m.id))
                     || stale.is_some_and(|s| s.contains(&m.id))
             }).map(|m| (m.id.as_str(), m.unread)).collect();
             for m in rows {
@@ -1376,6 +1390,27 @@ impl App {
     /// Handle one finished job. Returns true when the list needs rebuilding.
     fn done(&mut self, addr: String, f: usize, j: Job, r: Result<ResultData, String>) -> bool {
         match &j {
+            Job::Seen(id, read) => {
+                let key = (addr.clone(), f, id.clone());
+                if let Some((previous, desired)) = self.single_flags.remove(&key) {
+                    let folder = (addr.clone(), f);
+                    if self.busy.contains(&folder) {
+                        self.stale_flags.entry(folder).or_default().insert(id.clone());
+                    }
+                    if desired != *read {
+                        if let Some(a) = self.acc.iter().find(|a| a.addr == addr).cloned() {
+                            self.single_flags.insert(key, (if r.is_ok() { *read } else { previous }, desired));
+                            self.job(a, f, Job::Seen(id.clone(), desired));
+                            return false;
+                        }
+                    }
+                    if let Err(e) = &r {
+                        self.update_flag(&addr, f, id, previous);
+                        self.say(&localized!(self.lib.language, "Could not update read status · {e}", "Không cập nhật được trạng thái đọc · {e}"));
+                        return true;
+                    }
+                }
+            }
             Job::Read(id) => {
                 self.reading.remove(&(addr.clone(), f, id.clone()));
             }

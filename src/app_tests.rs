@@ -227,6 +227,39 @@ pub fn smoke(a: &mut App) {
         assert_eq!(a.rows.iter().filter(|m| m.unread).count(), 1);
         assert!(a.rows.iter().any(|m| m.unread && m.owner == failed.owner && m.id == failed.id));
         assert!(a.stale_flags.is_empty());
+        // Opening an uncached body must explicitly update Seen even on EWS.
+        a.data = original.clone();
+        a.render();
+        let i = a.rows.iter().position(|m| m.unread).unwrap();
+        let m = a.rows[i].clone();
+        let folder = (m.owner.clone(), 0);
+        let key = (m.owner.clone(), 0, m.id.clone());
+        a.open(i);
+        assert_eq!(a.single_flags.get(&key), Some(&(false, true)));
+        a.close_reader();
+        for acknowledged in [false, true] {
+            if acknowledged {
+                a.busy.insert(folder.clone());
+                a.tx.send(Event::Done(m.owner.clone(), 0, Job::Seen(m.id.clone(), true),
+                    Ok(ResultData::Done))).unwrap();
+            }
+            a.tx.send(Event::Done(m.owner.clone(), 0, Job::List(50),
+                Ok(ResultData::List(original[&folder].clone())))).unwrap();
+            a.events();
+            assert!(!a.data[&folder].iter().find(|x| x.id == m.id).unwrap().unread);
+        }
+        assert!(a.single_flags.is_empty());
+        a.reading.remove(&key);
+        a.data = original.clone();
+        a.render();
+        a.open(i);
+        a.close_reader();
+        a.tx.send(Event::Done(m.owner.clone(), 0, Job::Seen(m.id.clone(), true),
+            Err("offline".into()))).unwrap();
+        a.events();
+        assert!(a.rows.iter().any(|x| x.id == m.id && x.owner == m.owner && x.unread));
+        assert!(a.single_flags.is_empty());
+        a.reading.remove(&key);
         a.data = original;
         a.render();
         // wide list

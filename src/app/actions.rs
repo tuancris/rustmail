@@ -221,8 +221,7 @@ impl App {
             Cmd::MarkRead(read) => {
                 let m = self.target()?;
                 let a = self.account_of(&m)?;
-                self.update_flag(&m.owner, self.folder, &m.id, read);
-                self.job(a, self.folder, Job::Seen(m.id.clone(), read));
+                self.set_read(a, &m, read);
                 if !read && self.picked.is_some() {
                     self.close_reader()
                 }

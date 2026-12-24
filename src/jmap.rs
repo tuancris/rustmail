@@ -167,7 +167,6 @@ pub fn exec(a: &Account, f: usize, j: Job, offset: usize, peek: bool) -> R<Resul
                 return Ok(ResultData::Body(mail::content(&msg)));
             }
             let body = Body::Message(Box::new(mail::content(&msg)), mime(&msg));
-            c.patch(&id, json!({"keywords/$seen":true}))?;
             return Ok(ResultData::Body(body));
         }
         Job::Seen(id, read) => {
